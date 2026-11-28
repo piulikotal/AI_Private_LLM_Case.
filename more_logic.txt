@@ -1,0 +1,131 @@
+
+FILE: hirrx_match/src/matcher.py
+def calculate_skill_match(resume_skills, required_skills):
+    """
+    Calculate how many required job skills
+    are present in the resume.
+    """
+
+    resume_skill_set = {
+        normalize_skill(skill)
+        for skill in resume_skills
+    }
+
+    required_skill_set = {
+        normalize_skill(skill)
+        for skill in required_skills
+    }
+
+    matched_skills = sorted(
+        resume_skill_set.intersection(required_skill_set)
+    )
+
+    missing_skills = sorted(
+        required_skill_set - resume_skill_set
+    )
+
+    if not required_skill_set:
+        skill_score = 0.0
+    else:
+        skill_score = (
+            len(matched_skills) /
+            len(required_skill_set)
+        )
+
+    return skill_score, matched_skills, missing_skills
+
+
+FILE: hirrx_match/src/matcher.py
+def calculate_experience_match(
+    resume_experience,
+    minimum_experience
+):
+    """
+    Calculate experience score.
+
+    Full score is given when the candidate meets
+    the required experience.
+    """
+
+    if minimum_experience <= 0:
+        return 1.0
+
+    if resume_experience >= minimum_experience:
+        return 1.0
+
+    return resume_experience / minimum_experience
+
+
+FILE: hirrx_match/src/reranker.py
+def calculate_final_score(result):
+    """
+    Final matching score:
+    Skills      = 70%
+    Experience  = 20%
+    Semantic    = 10%
+    """
+
+    skill_score = safe_score(result.get("skill_score"))
+    experience_score = safe_score(result.get("experience_score"))
+    semantic_score = safe_score(result.get("semantic_score"))
+
+    final_score = (
+        skill_score * 0.70
+        + experience_score * 0.20
+        + semantic_score * 0.10
+    )
+
+    return round(final_score, 2)
+
+
+FILE: hirrx_match/src/reranker.py
+def check_eligibility(result, job=None):
+    """
+    Evaluate eligibility using job-specific settings.
+
+    Optional job settings:
+        minimum_skill_match_percentage: 60
+        require_minimum_experience: true
+    """
+
+    job = job or {}
+
+    minimum_skill_match = safe_score(
+        job.get(
+            "minimum_skill_match_percentage",
+            DEFAULT_MINIMUM_SKILL_MATCH
+        )
+    )
+
+    require_minimum_experience = job.get(
+        "require_minimum_experience",
+        DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+    )
+
+    if not isinstance(require_minimum_experience, bool):
+        require_minimum_experience = (
+            DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+        )
+
+    skill_score = safe_score(result.get("skill_score"))
+    experience_score = safe_score(result.get("experience_score"))
+
+    reasons = []
+
+    if skill_score < minimum_skill_match:
+        reasons.append(
+            f"Required skill match below {minimum_skill_match}%"
+        )
+
+    if (
+        require_minimum_experience
+        and experience_score < 100.0
+    ):
+        reasons.append(
+            "Minimum experience requirement not met"
+        )
+
+    if reasons:
+        return "Not Eligible: " + "; ".join(reasons)
+
+    return "Eligible"

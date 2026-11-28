@@ -1,0 +1,898 @@
+
+
+======================================================================FILE: hirrx_match/src/uploaded_resume_pipeline.py
+
+import json
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = BASE_DIR / "data"
+EXTRACTED_FILE = DATA_DIR / "extracted_resumes.json"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from matcher import (
+    load_jobs,
+    calculate_skill_match,
+    calculate_experience_match
+)
+
+from embedding_matcher import calculate_semantic_similarity
+from reranker import rerank_candidates
+from explanation import generate_explanation
+from export_results import save_rankings
+
+
+def load_extracted_resumes():
+    """Load resume information extracted from PDF and DOCX files."""
+
+    if not EXTRACTED_FILE.exists():
+        raise FileNotFoundError(
+            f"Extracted resume file not found: {EXTRACTED_FILE}\n"
+            "Run resume_extractor.py first."
+        )
+
+    with open(EXTRACTED_FILE, "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+def deduplicate_resumes(resumes):
+    """Identify duplicate resume records."""
+
+    unique_resumes = {}
+
+    for resume in resumes:
+
+        key = (
+            resume["candidate_name"].strip().lower(),
+            tuple(sorted(
+                skill.lower() for skill in resume["skills"]
+            )),
+            resume["experience_years"],
+            resume["education"].strip().lower()
+        )
+
+        if key not in unique_resumes:
+
+            unique_resumes[key] = resume.copy()
+
+            unique_resumes[key]["source_files"] = [
+                resume["source_file"]
+            ]
+
+        else:
+
+            unique_resumes[key]["source_files"].append(
+                resume["source_file"]
+            )
+
+    return list(unique_resumes.values())
+
+
+def convert_resume_format(resume, index):
+    """Convert extracted resume into the matcher input format."""
+
+    return {
+        "resume_id": f"uploaded_{index}",
+        "name": resume["candidate_name"],
+        "skills": resume["skills"],
+        "experience_years": resume["experience_years"],
+        "education": resume["education"]
+    }
+
+
+def calculate_uploaded_match(resume, job):
+    """Calculate skill, semantic, experience and overall scores."""
+
+    skill_score, matched_skills, missing_skills = (
+        calculate_skill_match(
+            resume["skills"],
+            job["required_skills"]
+        )
+    )
+
+    experience_score = calculate_experience_match(
+        resume["experience_years"],
+        job["minimum_experience_years"]
+    )
+
+    semantic_score = calculate_semantic_similarity(
+        resume,
+        job
+    )
+
+    # Weighted matching:
+    # Skills      = 60%
+    # Semantic    = 20%
+    # Experience  = 20%
+
+    overall_score = (
+        (skill_score * 0.60) +
+        (semantic_score * 0.20) +
+        (experience_score * 0.20)
+    )
+
+    return {
+        "resume_id": resume["resume_id"],
+        "candidate_name": resume["name"],
+        "job_id": job["job_id"],
+        "job_title": job["title"],
+        "score": round(overall_score * 100, 2),
+        "skill_score": round(skill_score * 100, 2),
+        "semantic_score": round(semantic_score * 100, 2),
+        "experience_score": round(experience_score * 100, 2),
+        "matched_skills": matched_skills,
+        "missing_skills": missing_skills
+    }
+
+
+def print_candidate_result(rank, result, resume_files, explanation):
+    """Print one candidate's final ranking and explanation."""
+
+    print("\n" + "=" * 60)
+    print("FINAL RANK:", rank)
+    print("Candidate:", result["candidate_name"])
+    print("Resume Files:", resume_files)
+
+    print("\nMATCH SCORES")
+
+    print("Embedding Match Score:", result["score"], "%")
+
+    print(
+        "CrossEncoder Relevance Score:",
+        result["reranker_score"]
+    )
+
+    print("Skill Score:", result["skill_score"], "%")
+    print("Semantic Score:", result["semantic_score"], "%")
+    print("Experience Score:", result["experience_score"], "%")
+
+    print("\nSKILL ANALYSIS")
+
+    print("Matched Skills:", result["matched_skills"])
+    print("Missing Skills:", result["missing_skills"])
+
+    print("\nOVERALL EXPLANATION")
+
+    print(explanation["overall_explanation"])
+
+    print("\nSTRENGTHS")
+
+    if explanation["strengths"]:
+        for strength in explanation["strengths"]:
+            print("+", strength)
+    else:
+        print("No significant strengths identified.")
+
+    print("\nAREAS FOR IMPROVEMENT")
+
+    if explanation["improvements"]:
+        for improvement in explanation["improvements"]:
+            print("-", improvement)
+    else:
+        print("No major improvements identified.")
+
+
+def main():
+
+    # Step 1: Load extracted resumes.
+    resumes = load_extracted_resumes()
+
+    if not resumes:
+        print("No extracted resumes found.")
+        return
+
+    # Step 2: Remove duplicate records.
+    unique_resumes = deduplicate_resumes(resumes)
+
+    # Step 3: Load job descriptions.
+    jobs = load_jobs()
+
+    if not jobs:
+        print("No job descriptions found.")
+        return
+
+    print("\nTotal resume files:", len(resumes))
+    print("Unique candidates:", len(unique_resumes))
+    print("Duplicate records:", len(resumes) - len(unique_resumes))
+
+    # All final records from all jobs are collected here.
+    all_export_results = []
+
+    # Step 4: Process each job.
+    for job in jobs:
+
+        print("\n" + "=" * 60)
+        print("JOB:", job["title"])
+        print("=" * 60)
+
+        candidates = []
+        initial_results = []
+        candidate_by_id = {}
+        source_files_by_id = {}
+
+        # Step 5: Calculate initial matching scores.
+        for index, resume in enumerate(unique_resumes, start=1):
+
+            candidate = convert_resume_format(
+                resume,
+                index
+            )
+
+            candidates.append(candidate)
+
+            candidate_id = candidate["resume_id"]
+
+            candidate_by_id[candidate_id] = candidate
+
+            source_files_by_id[candidate_id] = (
+                resume["source_files"]
+            )
+
+            result = calculate_uploaded_match(
+                candidate,
+                job
+            )
+
+            initial_results.append(result)
+
+        # Step 6: Sort by embedding match score.
+        initial_results.sort(
+            key=lambda item: item["score"],
+            reverse=True
+        )
+
+        print("\nINITIAL EMBEDDING RANKING")
+        print("-" * 40)
+
+        for rank, result in enumerate(
+            initial_results,
+            start=1
+        ):
+
+            print(
+                f"Rank {rank}: "
+                f"{result['candidate_name']} "
+                f"({result['score']}%)"
+            )
+
+        # Step 7: CrossEncoder reranking.
+        print("\nRunning Cross-Encoder reranking...")
+
+        final_results = rerank_candidates(
+            job,
+            candidates,
+            initial_results
+        )
+
+        print("\nFINAL CROSS-ENCODER RANKING")
+        print("-" * 40)
+
+        # Step 8: Generate explanations and collect export data.
+        for rank, result in enumerate(
+            final_results,
+            start=1
+        ):
+
+            candidate_id = result["resume_id"]
+
+            candidate = candidate_by_id[candidate_id]
+
+            resume_files = source_files_by_id[candidate_id]
+
+            explanation = generate_explanation(
+                candidate,
+                job,
+                result
+            )
+
+            # Display candidate details.
+            print_candidate_result(
+                rank,
+                result,
+                resume_files,
+                explanation
+            )
+
+            # Prepare structured export record.
+            export_record = {
+                "job_id": result["job_id"],
+                "job_title": result["job_title"],
+                "final_rank": rank,
+                "candidate_name": result["candidate_name"],
+                "resume_files": resume_files,
+                "embedding_score": result["score"],
+                "crossencoder_score": result["reranker_score"],
+                "skill_score": result["skill_score"],
+                "semantic_score": result["semantic_score"],
+                "experience_score": result["experience_score"],
+                "matched_skills": result["matched_skills"],
+                "missing_skills": result["missing_skills"],
+                "overall_explanation": explanation[
+                    "overall_explanation"
+                ],
+                "strengths": explanation["strengths"],
+                "improvements": explanation["improvements"]
+            }
+
+            all_export_results.append(export_record)
+
+    # Step 9: Export results after processing all jobs.
+    if all_export_results:
+
+        save_rankings(all_export_results)
+
+    else:
+
+        print("\nNo ranking results available to export.")
+
+
+if __name__ == "__main__":
+    main()
+
+
+FILE: hirrx_match/src/reranker.py
+
+import math
+import sys
+from pathlib import Path
+
+from sentence_transformers import CrossEncoder
+
+SRC_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SRC_DIR))
+
+from matcher import load_resumes, load_jobs
+from embedding_matcher import (
+    rank_candidates_with_embeddings,
+    resume_to_text,
+    job_to_text
+)
+
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+DEFAULT_MINIMUM_SKILL_MATCH = 60.0
+DEFAULT_REQUIRE_MINIMUM_EXPERIENCE = True
+
+_reranker = None
+
+
+def safe_score(value):
+    """Convert a score safely to a number between 0 and 100."""
+
+    try:
+        score = float(value)
+
+        if not math.isfinite(score):
+            return 0.0
+
+        return max(0.0, min(100.0, score))
+
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def get_reranker():
+    """Load the CrossEncoder once per application process."""
+
+    global _reranker
+
+    if _reranker is None:
+        print("\nLoading CrossEncoder model...")
+
+        _reranker = CrossEncoder(
+            RERANKER_MODEL,
+            device="cpu"
+        )
+
+        print("CrossEncoder model loaded.")
+
+    return _reranker
+
+
+def calculate_final_score(result):
+    """
+    Final matching score:
+    Skills      = 70%
+    Experience  = 20%
+    Semantic    = 10%
+    """
+
+    skill_score = safe_score(result.get("skill_score"))
+    experience_score = safe_score(result.get("experience_score"))
+    semantic_score = safe_score(result.get("semantic_score"))
+
+    final_score = (
+        skill_score * 0.70
+        + experience_score * 0.20
+        + semantic_score * 0.10
+    )
+
+    return round(final_score, 2)
+
+
+def check_eligibility(result, job=None):
+    """
+    Evaluate eligibility using job-specific settings.
+
+    Optional job settings:
+        minimum_skill_match_percentage: 60
+        require_minimum_experience: true
+    """
+
+    job = job or {}
+
+    minimum_skill_match = safe_score(
+        job.get(
+            "minimum_skill_match_percentage",
+            DEFAULT_MINIMUM_SKILL_MATCH
+        )
+    )
+
+    require_minimum_experience = job.get(
+        "require_minimum_experience",
+        DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+    )
+
+    if not isinstance(require_minimum_experience, bool):
+        require_minimum_experience = (
+            DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+        )
+
+    skill_score = safe_score(result.get("skill_score"))
+    experience_score = safe_score(result.get("experience_score"))
+
+    reasons = []
+
+    if skill_score < minimum_skill_match:
+        reasons.append(
+            f"Required skill match below {minimum_skill_match}%"
+        )
+
+    if (
+        require_minimum_experience
+        and experience_score < 100.0
+    ):
+        reasons.append(
+            "Minimum experience requirement not met"
+        )
+
+    if reasons:
+        return "Not Eligible: " + "; ".join(reasons)
+
+    return "Eligible"
+
+
+def rerank_candidates(job, resumes, initial_results):
+    """
+    Rank candidates using:
+    1. Eligibility
+    2. Weighted final matching score
+    3. CrossEncoder relevance as tie-breaker only
+    """
+
+    if not initial_results:
+        return []
+
+    resume_by_id = {
+        resume["resume_id"]: resume
+        for resume in resumes
+    }
+
+    # Validate candidate IDs before loading the model.
+    for result in initial_results:
+        resume_id = result.get("resume_id")
+
+        if resume_id not in resume_by_id:
+            raise ValueError(
+                f"Resume not found for candidate ID: {resume_id}"
+            )
+
+    job_text = job_to_text(job)
+    pairs = []
+
+    # Keep pair order identical to initial_results.
+    for result in initial_results:
+        resume = resume_by_id[result["resume_id"]]
+
+        pairs.append([
+            job_text,
+            resume_to_text(resume)
+        ])
+
+    reranker = get_reranker()
+    reranker_scores = reranker.predict(pairs)
+
+    if len(reranker_scores) != len(initial_results):
+        raise ValueError(
+            "CrossEncoder returned an unexpected number of scores."
+        )
+
+    final_results = []
+
+    for result, relevance_score in zip(
+        initial_results,
+        reranker_scores
+    ):
+
+        updated_result = result.copy()
+
+        try:
+            crossencoder_score = float(relevance_score)
+
+            if not math.isfinite(crossencoder_score):
+                crossencoder_score = 0.0
+
+        except (TypeError, ValueError):
+            crossencoder_score = 0.0
+
+        updated_result["crossencoder_score"] = round(
+            crossencoder_score,
+            4
+        )
+
+        # Backward compatibility.
+        updated_result["reranker_score"] = (
+            updated_result["crossencoder_score"]
+        )
+
+        updated_result["final_score"] = calculate_final_score(
+            updated_result
+        )
+
+        updated_result["eligibility_status"] = check_eligibility(
+            updated_result,
+            job
+        )
+
+        updated_result["is_eligible"] = (
+            updated_result["eligibility_status"] == "Eligible"
+        )
+
+        updated_result["minimum_skill_match_percentage"] = (
+            job.get(
+                "minimum_skill_match_percentage",
+                DEFAULT_MINIMUM_SKILL_MATCH
+            )
+        )
+
+        updated_result["require_minimum_experience"] = (
+            job.get(
+                "require_minimum_experience",
+                DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+            )
+        )
+
+        final_results.append(updated_result)
+
+    # Eligible candidates always appear before ineligible candidates.
+    # CrossEncoder is only the final tie-breaker.
+    final_results.sort(
+        key=lambda item: (
+            item["is_eligible"],
+            item["final_score"],
+            item["crossencoder_score"]
+        ),
+        reverse=True
+    )
+
+    return final_results
+
+
+if __name__ == "__main__":
+
+    resumes = load_resumes()
+    jobs = load_jobs()
+
+    for job in jobs:
+
+        print("\n" + "=" * 70)
+        print("JOB:", job["title"])
+        print("=" * 70)
+
+        initial_results = rank_candidates_with_embeddings(
+            job,
+            resumes
+        )
+
+        results = rerank_candidates(
+            job,
+            resumes,
+            initial_results
+        )
+
+        for rank, result in enumerate(results, start=1):
+
+            print("\n" + "-" * 60)
+            print("Rank:", rank)
+            print("Candidate:", result["candidate_name"])
+            print("Final score:", result["final_score"], "%")
+            print("Eligibility:", result["eligibility_status"])
+
+            print("Skill score:", result["skill_score"], "%")
+            print("Experience score:", result["experience_score"], "%")
+            print("Semantic score:", result["semantic_score"], "%")
+
+            print(
+                "CrossEncoder score:",
+                result["crossencoder_score"]
+            )
+
+            print("Matched skills:", result["matched_skills"])
+            print("Missing skills:", result["missing_skills"])
+
+
+FILE: hirrx_match/src/explanation.py
+
+def generate_explanation(resume, job, result):
+    """
+    Generate a rule-based explanation for a candidate's job match.
+    """
+
+    strengths = []
+    improvements = []
+
+    matched_skills = result.get("matched_skills", [])
+    missing_skills = result.get("missing_skills", [])
+
+    candidate_experience = resume.get("experience_years", 0)
+    required_experience = job.get("minimum_experience_years", 0)
+
+    # 1. Skill-based explanation
+    if matched_skills:
+        strengths.append(
+            "Candidate possesses these required skills: "
+            + ", ".join(matched_skills)
+        )
+
+    if missing_skills:
+        improvements.append(
+            "Candidate should improve or acquire these required skills: "
+            + ", ".join(missing_skills)
+        )
+    else:
+        strengths.append(
+            "Candidate possesses all the required skills for this job."
+        )
+
+    # 2. Experience-based explanation
+    if candidate_experience >= required_experience:
+        strengths.append(
+            f"Candidate has {candidate_experience} years of experience "
+            f"and meets the minimum requirement of "
+            f"{required_experience} years."
+        )
+    else:
+        improvements.append(
+            f"Candidate has {candidate_experience} years of experience, "
+            f"but the job requires at least "
+            f"{required_experience} years."
+        )
+
+    # 3. Overall match explanation
+    score = result.get("score", 0)
+
+    if score >= 80:
+        overall_explanation = (
+            "Strong match: the candidate has a high overall "
+            "match score for this job."
+        )
+    elif score >= 60:
+        overall_explanation = (
+            "Moderate match: the candidate meets some important "
+            "requirements but has areas to improve."
+        )
+    else:
+        overall_explanation = (
+            "Low match: the candidate currently does not meet "
+            "several important job requirements."
+        )
+
+    return {
+        "overall_explanation": overall_explanation,
+        "strengths": strengths,
+        "improvements": improvements
+    }
+
+
+FILE: hirrx_match/src/export_results.py
+
+import csv
+import json
+import math
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+RESULTS_DIR = BASE_DIR / "results"
+
+JSON_OUTPUT = RESULTS_DIR / "rankings.json"
+CSV_OUTPUT = RESULTS_DIR / "rankings.csv"
+
+DEFAULT_MINIMUM_SKILL_MATCH = 60.0
+DEFAULT_REQUIRE_MINIMUM_EXPERIENCE = True
+
+
+def safe_float(value, default=0.0):
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def csv_list(value):
+    """Convert list fields into readable CSV text."""
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value)
+
+    if value is None:
+        return ""
+
+    return str(value)
+
+
+def add_screening_fields(result):
+    """Preserve screening results from the ranking pipeline."""
+    result = result.copy()
+
+    skill = safe_float(result.get("skill_score"))
+    experience = safe_float(result.get("experience_score"))
+    semantic = safe_float(result.get("semantic_score"))
+
+    minimum_skill = safe_float(
+        result.get(
+            "minimum_skill_match_percentage",
+            DEFAULT_MINIMUM_SKILL_MATCH
+        ),
+        DEFAULT_MINIMUM_SKILL_MATCH
+    )
+
+    require_experience = result.get(
+        "require_minimum_experience",
+        DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+    )
+
+    if not isinstance(require_experience, bool):
+        require_experience = DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+
+    result["minimum_skill_match_percentage"] = minimum_skill
+    result["require_minimum_experience"] = require_experience
+
+    # Preserve the score calculated by reranker.py.
+    # Calculate a fallback only when the score is missing or invalid.
+    existing_score = result.get("final_score")
+
+    if existing_score is None:
+        result["final_score"] = round(
+            skill * 0.70 + experience * 0.20 + semantic * 0.10,
+            2
+        )
+    else:
+        result["final_score"] = safe_float(existing_score)
+
+    # Preserve the eligibility decision from reranker.py.
+    if "is_eligible" in result:
+        is_eligible = result["is_eligible"] is True
+    else:
+        is_eligible = (
+            skill >= minimum_skill
+            and (
+                not require_experience
+                or experience >= 100.0
+            )
+        )
+
+    result["is_eligible"] = is_eligible
+
+    if "eligibility_status" not in result:
+        if is_eligible:
+            result["eligibility_status"] = "Eligible"
+        else:
+            reasons = []
+
+            if skill < minimum_skill:
+                reasons.append(
+                    f"Required skill match below {minimum_skill}%"
+                )
+
+            if require_experience and experience < 100.0:
+                reasons.append(
+                    "Minimum experience requirement not met"
+                )
+
+            result["eligibility_status"] = (
+                "Not Eligible: " + "; ".join(reasons)
+            )
+
+    return result
+
+
+def save_rankings(results):
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    enriched_results = [
+        add_screening_fields(result)
+        for result in results
+    ]
+
+    # JSON export
+    with open(JSON_OUTPUT, "w", encoding="utf-8") as file:
+        json.dump(
+            enriched_results,
+            file,
+            indent=4,
+            ensure_ascii=False
+        )
+
+    # CSV export
+    fieldnames = [
+        "job_id",
+        "job_title",
+        "final_rank",
+        "candidate_name",
+        "resume_files",
+        "final_score",
+        "eligibility_status",
+        "is_eligible",
+        "minimum_skill_match_percentage",
+        "require_minimum_experience",
+        "embedding_score",
+        "crossencoder_score",
+        "skill_score",
+        "semantic_score",
+        "experience_score",
+        "matched_skills",
+        "missing_skills",
+        "overall_explanation",
+        "strengths",
+        "improvements"
+    ]
+
+    with open(
+        CSV_OUTPUT,
+        "w",
+        newline="",
+        encoding="utf-8-sig"
+    ) as file:
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fieldnames,
+            extrasaction="ignore"
+        )
+
+        writer.writeheader()
+
+        for result in enriched_results:
+            row = {
+                key: result.get(key, "")
+                for key in fieldnames
+            }
+
+            row["resume_files"] = csv_list(
+                result.get("resume_files")
+            )
+            row["matched_skills"] = csv_list(
+                result.get("matched_skills")
+            )
+            row["missing_skills"] = csv_list(
+                result.get("missing_skills")
+            )
+            row["strengths"] = csv_list(
+                result.get("strengths")
+            )
+            row["improvements"] = csv_list(
+                result.get("improvements")
+            )
+
+            writer.writerow(row)
+
+    print("\n" + "=" * 60)
+    print("RANKING EXPORT COMPLETED")
+    print("=" * 60)
+    print("JSON file:", JSON_OUTPUT)
+    print("CSV file:", CSV_OUTPUT)
+    print("Total exported records:", len(enriched_results))
+
+    return JSON_OUTPUT, CSV_OUTPUT

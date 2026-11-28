@@ -1,0 +1,211 @@
+
+============================================================
+FILE: hirrx_match/src/uploaded_resume_pipeline.py
+
+
+def deduplicate_resumes(resumes):
+    """Identify duplicate resume records."""
+
+    unique_resumes = {}
+
+    for resume in resumes:
+
+        key = (
+            resume["candidate_name"].strip().lower(),
+            tuple(sorted(
+                skill.lower() for skill in resume["skills"]
+            )),
+            resume["experience_years"],
+            resume["education"].strip().lower()
+        )
+
+        if key not in unique_resumes:
+
+            unique_resumes[key] = resume.copy()
+
+            unique_resumes[key]["source_files"] = [
+                resume["source_file"]
+            ]
+
+        else:
+
+            unique_resumes[key]["source_files"].append(
+                resume["source_file"]
+            )
+
+    return list(unique_resumes.values())
+
+def convert_resume_format(resume, index):
+    """Convert extracted resume into the matcher input format."""
+
+    return {
+        "resume_id": f"uploaded_{index}",
+        "name": resume["candidate_name"],
+        "skills": resume["skills"],
+        "experience_years": resume["experience_years"],
+        "education": resume["education"]
+    }
+
+def calculate_uploaded_match(resume, job):
+    """Calculate skill, semantic, experience and overall scores."""
+
+    skill_score, matched_skills, missing_skills = (
+        calculate_skill_match(
+            resume["skills"],
+            job["required_skills"]
+        )
+    )
+
+    experience_score = calculate_experience_match(
+        resume["experience_years"],
+        job["minimum_experience_years"]
+    )
+
+    semantic_score = calculate_semantic_similarity(
+        resume,
+        job
+    )
+
+    # Weighted matching:
+    # Skills      = 60%
+    # Semantic    = 20%
+    # Experience  = 20%
+
+    overall_score = (
+        (skill_score * 0.60) +
+        (semantic_score * 0.20) +
+        (experience_score * 0.20)
+    )
+
+    return {
+        "resume_id": resume["resume_id"],
+        "candidate_name": resume["name"],
+        "job_id": job["job_id"],
+        "job_title": job["title"],
+        "score": round(overall_score * 100, 2),
+        "skill_score": round(skill_score * 100, 2),
+        "semantic_score": round(semantic_score * 100, 2),
+        "experience_score": round(experience_score * 100, 2),
+        "matched_skills": matched_skills,
+        "missing_skills": missing_skills
+    }
+
+
+============================================================
+FILE: hirrx_match/src/reranker.py
+
+
+def rerank_candidates(job, resumes, initial_results):
+    """
+    Rank candidates using:
+    1. Eligibility
+    2. Weighted final matching score
+    3. CrossEncoder relevance as tie-breaker only
+    """
+
+    if not initial_results:
+        return []
+
+    resume_by_id = {
+        resume["resume_id"]: resume
+        for resume in resumes
+    }
+
+    # Validate candidate IDs before loading the model.
+    for result in initial_results:
+        resume_id = result.get("resume_id")
+
+        if resume_id not in resume_by_id:
+            raise ValueError(
+                f"Resume not found for candidate ID: {resume_id}"
+            )
+
+    job_text = job_to_text(job)
+    pairs = []
+
+    # Keep pair order identical to initial_results.
+    for result in initial_results:
+        resume = resume_by_id[result["resume_id"]]
+
+        pairs.append([
+            job_text,
+            resume_to_text(resume)
+        ])
+
+    reranker = get_reranker()
+    reranker_scores = reranker.predict(pairs)
+
+    if len(reranker_scores) != len(initial_results):
+        raise ValueError(
+            "CrossEncoder returned an unexpected number of scores."
+        )
+
+    final_results = []
+
+    for result, relevance_score in zip(
+        initial_results,
+        reranker_scores
+    ):
+
+        updated_result = result.copy()
+
+        try:
+            crossencoder_score = float(relevance_score)
+
+            if not math.isfinite(crossencoder_score):
+                crossencoder_score = 0.0
+
+        except (TypeError, ValueError):
+            crossencoder_score = 0.0
+
+        updated_result["crossencoder_score"] = round(
+            crossencoder_score,
+            4
+        )
+
+        # Backward compatibility.
+        updated_result["reranker_score"] = (
+            updated_result["crossencoder_score"]
+        )
+
+        updated_result["final_score"] = calculate_final_score(
+            updated_result
+        )
+
+        updated_result["eligibility_status"] = check_eligibility(
+            updated_result,
+            job
+        )
+
+        updated_result["is_eligible"] = (
+            updated_result["eligibility_status"] == "Eligible"
+        )
+
+        updated_result["minimum_skill_match_percentage"] = (
+            job.get(
+                "minimum_skill_match_percentage",
+                DEFAULT_MINIMUM_SKILL_MATCH
+            )
+        )
+
+        updated_result["require_minimum_experience"] = (
+            job.get(
+                "require_minimum_experience",
+                DEFAULT_REQUIRE_MINIMUM_EXPERIENCE
+            )
+        )
+
+        final_results.append(updated_result)
+
+    # Eligible candidates always appear before ineligible candidates.
+    # CrossEncoder is only the final tie-breaker.
+    final_results.sort(
+        key=lambda item: (
+            item["is_eligible"],
+            item["final_score"],
+            item["crossencoder_score"]
+        ),
+        reverse=True
+    )
+
+    return final_results

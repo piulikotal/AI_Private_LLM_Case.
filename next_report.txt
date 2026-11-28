@@ -1,0 +1,232 @@
+
+============================================================
+hirrx_match/data/resumes.json
+============================================================
+Records: 3
+[
+  {
+    "resume_id": "resume_001",
+    "name": "Candidate A",
+    "skills": [
+      "Python",
+      "SQL",
+      "AWS Glue",
+      "AWS S3",
+      "PySpark",
+      "Lambda"
+    ],
+    "experience_years": 1.0,
+    "education": "B.Tech Computer Science"
+  },
+  {
+    "resume_id": "resume_002",
+    "name": "Candidate B",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "SQL",
+      "MySQL",
+      "REST API"
+    ],
+    "experience_years": 2.0,
+    "education": "B.Tech Information Technology"
+  }
+]
+
+============================================================
+hirrx_match/data/extracted_resumes.json
+============================================================
+Records: 4
+[
+  {
+    "candidate_name": "Rahul Sharma",
+    "skills": [
+      "aws glue",
+      "aws s3",
+      "aws lambda",
+      "pyspark",
+      "python",
+      "sql"
+    ],
+    "experience_years": 1.0,
+    "education": "B.Tech in Computer Science.",
+    "source_file": "sample_resume.pdf"
+  },
+  {
+    "candidate_name": "Candidate B",
+    "skills": [
+      "spring boot",
+      "rest api",
+      "mysql",
+      "sql",
+      "java"
+    ],
+    "experience_years": 2.0,
+    "education": "Education: B.Tech in Information Technology",
+    "source_file": "candidate_b_resume.docx"
+  }
+]
+
+============================================================
+hirrx_match/data/jobs.json
+============================================================
+Records: 2
+[
+  {
+    "job_id": "job_001",
+    "title": "Junior Data Engineer",
+    "required_skills": [
+      "Python",
+      "SQL",
+      "AWS Glue",
+      "AWS S3",
+      "PySpark"
+    ],
+    "minimum_experience_years": 1.0,
+    "minimum_skill_match_percentage": 60,
+    "require_minimum_experience": true,
+    "description": "Build and maintain data pipelines using Python, SQL, AWS Glue, S3 and PySpark."
+  },
+  {
+    "job_id": "job_002",
+    "title": "Backend Developer",
+    "required_skills": [
+      "Java",
+      "Spring Boot",
+      "SQL",
+      "MySQL",
+      "REST API"
+    ],
+    "minimum_experience_years": 2.0,
+    "minimum_skill_match_percentage": 60,
+    "require_minimum_experience": true,
+    "description": "Develop backend services using Java, Spring Boot, SQL, MySQL and REST APIs."
+  }
+]
+
+============================================================
+hirrx_match/results/rankings.json
+============================================================
+Records: 6
+[
+  {
+    "job_id": "job_001",
+    "job_title": "Junior Data Engineer",
+    "final_rank": 1,
+    "candidate_name": "Rahul Sharma",
+    "resume_files": [
+      "sample_resume.pdf",
+      "sample_resume.docx"
+    ],
+    "embedding_score": 93.67,
+    "crossencoder_score": 4.0331,
+    "skill_score": 100.0,
+    "semantic_score": 68.33,
+    "experience_score": 100.0,
+    "matched_skills": [
+      "aws glue",
+      "aws s3",
+      "pyspark",
+      "python",
+      "sql"
+    ],
+    "missing_skills": [],
+    "overall_explanation": "Strong match: the candidate has a high overall match score for this job.",
+    "strengths": [
+      "Candidate possesses these required skills: aws glue, aws s3, pyspark, python, sql",
+      "Candidate possesses all the required skills for this job.",
+      "Candidate has 1.0 years of experience and meets the minimum requirement of 1.0 years."
+    ],
+    "improvements": [],
+    "minimum_skill_match_percentage": 60.0,
+    "require_minimum_experience": true,
+    "final_score": 96.83,
+    "is_eligible": true,
+    "eligibility_status": "Eligible"
+  },
+  {
+    "job_id": "job_001",
+    "job_title": "Junior Data Engineer",
+    "final_rank": 2,
+    "candidate_name": "Candidate C",
+    "resume_files": [
+      "candidate_c_resume.docx"
+    ],
+    "embedding_score": 57.72,
+    "crossencoder_score": 2.2186,
+    "skill_score": 40.0,
+    "semantic_score": 68.58,
+    "experience_score": 100.0,
+    "matched_skills": [
+      "python",
+      "sql"
+    ],
+    "missing_skills": [
+      "aws glue",
+      "aws s3",
+      "pyspark"
+    ],
+    "overall_explanation": "Low match: the candidate currently does not meet several important job requirements.",
+    "strengths": [
+      "Candidate possesses these required skills: python, sql",
+      "Candidate has 2.5 years of experience and meets the minimum requirement of 1.0 years."
+    ],
+    "improvements": [
+      "Candidate should improve or acquire these required skills: aws glue, aws s3, pyspark"
+    ],
+    "minimum_skill_match_percentage": 60.0,
+    "require_minimum_experience": true,
+    "final_score": 54.86,
+    "is_eligible": false,
+    "eligibility_status": "Not Eligible: Required skill match below 60.0%"
+  }
+]
+
+============================================================
+EXISTING RESUME GENERATOR
+============================================================
+
+from pathlib import Path
+from docx import Document
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+RESUME_DIR = BASE_DIR / "data" / "resume_files"
+RESUME_DIR.mkdir(parents=True, exist_ok=True)
+
+candidates = [
+    {
+        "filename": "candidate_b_resume.docx",
+        "name": "Candidate B",
+        "skills": "Java, Spring Boot, SQL, MySQL, REST API",
+        "experience": "2 years of experience",
+        "education": "B.Tech in Information Technology"
+    },
+    {
+        "filename": "candidate_c_resume.docx",
+        "name": "Candidate C",
+        "skills": "Python, SQL, AWS, Docker, Airflow, ETL",
+        "experience": "2.5 years of experience",
+        "education": "M.Tech in Computer Science"
+    }
+]
+
+for candidate in candidates:
+    document = Document()
+
+    document.add_heading(candidate["name"], level=1)
+    document.add_paragraph("Name: " + candidate["name"])
+    document.add_paragraph("Skills: " + candidate["skills"])
+    document.add_paragraph(
+        "Experience: " + candidate["experience"]
+    )
+    document.add_paragraph(
+        "Education: " + candidate["education"]
+    )
+
+    output_path = RESUME_DIR / candidate["filename"]
+    document.save(output_path)
+
+    print("Created:", output_path)
+
+print("\nSample candidate resumes created successfully.")
+

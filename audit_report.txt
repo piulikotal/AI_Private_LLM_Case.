@@ -1,0 +1,179 @@
+
+Loading embedding model...
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights:  12%|#1        | 23/199 [00:00<00:00, 225.31it/s]Loading weights:  27%|##6       | 53/199 [00:00<00:00, 235.63it/s]Loading weights: 100%|##########| 199/199 [00:00<00:00, 728.88it/s]
+test_all_required_skills_matched (test_hirrx_components.TestHirrxComponents.test_all_required_skills_matched) ... ok
+test_experience_requirement_met (test_hirrx_components.TestHirrxComponents.test_experience_requirement_met) ... ok
+test_experience_requirement_not_met (test_hirrx_components.TestHirrxComponents.test_experience_requirement_not_met) ... ok
+test_low_match_explanation (test_hirrx_components.TestHirrxComponents.test_low_match_explanation) ... ok
+test_missing_skills_detected (test_hirrx_components.TestHirrxComponents.test_missing_skills_detected) ... ok
+test_strong_match_explanation (test_hirrx_components.TestHirrxComponents.test_strong_match_explanation) ... ok
+test_missing_resume_id_raises_error (test_reranker.TestReranker.test_missing_resume_id_raises_error) ... ok
+test_reranker_matches_scores_to_correct_candidates (test_reranker.TestReranker.test_reranker_matches_scores_to_correct_candidates) ... ok
+test_duplicate_resume_detection (test_resume_processing.TestResumeProcessing.test_duplicate_resume_detection) ... ok
+test_extract_candidate_name (test_resume_processing.TestResumeProcessing.test_extract_candidate_name) ... ok
+test_extract_education (test_resume_processing.TestResumeProcessing.test_extract_education) ... ok
+test_extract_experience (test_resume_processing.TestResumeProcessing.test_extract_experience) ... ok
+test_extract_skills (test_resume_processing.TestResumeProcessing.test_extract_skills) ... ok
+test_parse_docx_resume (test_resume_processing.TestResumeProcessing.test_parse_docx_resume) ... ok
+test_parse_pdf_resume (test_resume_processing.TestResumeProcessing.test_parse_pdf_resume) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.107s
+
+OK
+Embedding model loaded.
+Loading multilingual embedding model...
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|##########| 199/199 [00:00<00:00, 2465.01it/s]
+test_bond_question (test_grounded_qa.TestGroundedQA.test_bond_question) ... ok
+test_fee_question (test_grounded_qa.TestGroundedQA.test_fee_question) ... ok
+test_no_documents_found (test_grounded_qa.TestGroundedQA.test_no_documents_found) ... ok
+test_unsupported_question (test_grounded_qa.TestGroundedQA.test_unsupported_question) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 33.612s
+
+OK
+Creating document embeddings...
+Search system is ready!
+
+=================================================================
+1. DATASET COUNTS
+=================================================================
+hirrx_match/data/resumes.json : 3
+hirrx_match/data/extracted_resumes.json : 4
+hirrx_match/data/jobs.json : 2
+
+=================================================================
+2. RESUME FILES
+=================================================================
+Total resume files: 5
+  candidate_b_resume.docx
+  candidate_c_resume.docx
+  sample_resume.docx
+  sample_resume.pdf
+  sample_resume.txt
+
+=================================================================
+3. CALCULATIONS / DESIGN / RESULTS
+=================================================================
+
+calculations:
+
+design:
+
+results:
+
+data:
+  data\documents\college_documents.json
+
+=================================================================
+4. HIRRX TESTS
+=================================================================
+
+=================================================================
+5. ROOT TESTS
+=================================================================
+
+=================================================================
+6. PYTHON SYNTAX
+=================================================================
+Syntax check: PASS
+
+=================================================================
+7. REQUIREMENTS
+=================================================================
+
+streamlit==1.67.0
+sentence-transformers==6.3.0
+rank-bm25==0.2.2
+requests==2.34.2
+
+
+=================================================================
+8. README HEADINGS
+=================================================================
+# AI Developer Project
+## Project Overview
+# 1. NEET Assist – Multilingual RAG Application
+## Objective
+## Technology Stack
+## Architecture
+## Key Features
+## Execution
+## Evaluation
+# 2. Hirrx Match – AI Resume Screening and Matching
+## Objective
+## Technology Stack
+## Architecture
+## Key Features
+## Matching Methodology
+## Eligibility Screening
+## Execution
+## Output Files
+## Sample Evaluation
+# 3. Hardware and Deployment Architecture
+## Local Development Environment
+## Target Deployment Hardware
+## Proposed Deployment Architecture
+## Deployment Considerations
+# 4. Testing and Validation
+## Hirrx Match
+## NEET Assist
+# 5. Limitations and Future Improvements
+# 6. Project Conclusion
+README words: 1159
+
+=================================================================
+9. EXISTING ZIP
+=================================================================
+ZIP size: 189636 bytes
+Files: 45
+  app.py
+  ARCHITECTURE.md
+  GPU_DEPLOYMENT.md
+  README.md
+  requirements.txt
+  test_ollama.py
+  data/documents/college_documents.json
+  hirrx_match/app.py
+  hirrx_match/requirements.txt
+  hirrx_match/data/extracted_resumes.json
+  hirrx_match/data/jobs.json
+  hirrx_match/data/resumes.json
+  hirrx_match/data/resume_files/candidate_b_resume.docx
+  hirrx_match/data/resume_files/candidate_c_resume.docx
+  hirrx_match/data/resume_files/sample_resume.docx
+  hirrx_match/data/resume_files/sample_resume.pdf
+  hirrx_match/data/resume_files/sample_resume.txt
+  hirrx_match/results/rankings.csv
+  hirrx_match/results/rankings.json
+  hirrx_match/src/create_test_resumes.py
+  hirrx_match/src/diagnose_matching.py
+  hirrx_match/src/embedding_matcher.py
+  hirrx_match/src/explanation.py
+  hirrx_match/src/export_results.py
+  hirrx_match/src/matcher.py
+  hirrx_match/src/reranker.py
+  hirrx_match/src/resume_extractor.py
+  hirrx_match/src/resume_matcher.py
+  hirrx_match/src/resume_parser.py
+  hirrx_match/src/uploaded_resume_pipeline.py
+  hirrx_match/tests/test_hirrx_components.py
+  hirrx_match/tests/test_reranker.py
+  hirrx_match/tests/test_resume_processing.py
+  src/evaluate.py
+  src/evaluate_multilingual.py
+  src/evaluate_multilingual_answers.py
+  src/evaluate_retrieval.py
+  src/generate_data.py
+  src/grounded_qa.py
+  src/grounded_qa_backup.py
+  src/grounded_qa_before_llm.py
+  src/grounded_qa_before_real_llm_integration.py
+  src/llm_client.py
+  src/search_documents.py
+  tests/test_grounded_qa.py
+
+=================================================================
+10. AUDIT COMPLETE
+=================================================================
